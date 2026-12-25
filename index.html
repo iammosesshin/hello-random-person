@@ -1,0 +1,121 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hello, Random Person · 랜덤 애인 소개</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#121214;color:white;font:15px system-ui;display:grid;place-items:center;min-height:100dvh}main{display:flex;align-items:center;gap:5vw;padding:16px}section{width:min(370px,92vw)}canvas{width:min(50dvh,46vw);border-radius:20px;display:block;cursor:pointer}h1{font:bold italic 36px Georgia;margin:8px 0}small{letter-spacing:2px;color:#ffdf00}p{color:#bbbcc4;line-height:1.6}button,a{font:inherit;font-weight:600;display:inline-block;border:none;border-radius:24px;background:#303034;color:white;padding:12px 16px;cursor:pointer;text-decoration:none}button:hover{filter:brightness(1.18)}button:disabled{opacity:.45}#start,#next{background:#ffdf00;color:#171617;width:100%;margin:10px 0}#rec{color:#ff666c}#save{background:#fff;color:#111;margin-top:10px}#row{display:flex;gap:6px;flex-wrap:wrap}meter{width:70px} [hidden]{display:none!important}
+@media(max-width:740px){main{flex-direction:column;gap:8px;padding:6px}canvas{width:min(94vw,36dvh)}h1,small{display:none}p{font-size:13px;margin:5px 0}button,a{padding:10px 12px;font-size:14px}#next,#start{margin:4px 0}}
+select{display:block;width:100%;background:#303034;color:white;font:inherit;padding:10px;border:1px solid #63636a;border-radius:10px;margin-top:6px}#prompt{color:#ffe579;font-size:14px}</style>
+<main><canvas width="1080" height="1920" aria-label="카메라와 필터 미리보기"></canvas>
+<section><small>● RANDOM PROFILE</small><h1>Hello, Random Person</h1>
+<label>상황극 주제<select id="theme"></select></label><p id="prompt"></p>
+<p id="msg" role="status">카메라와 마이크를 허용한 뒤 미리보기에서 확인하세요. 녹화는 직접 시작할 때만 진행됩니다.</p>
+<button id="start">카메라 · 마이크 허용 요청</button>
+<div id="controls" hidden>
+<div id="row"><button id="cam">카메라 켜짐</button><button id="mic">마이크 켜짐</button><meter min="0" max="1" value="0" aria-label="마이크 입력"></meter></div>
+<button id="next">소개 시작　→</button>
+<button id="rec">● 녹화 시작</button> <button id="reset">대기 화면</button> <button id="end">종료</button>
+<p>4초마다 한 항목씩 공개됩니다. → 또는 화면 탭으로 다음 사람을 소개하세요.</p></div>
+<a hidden id="save">녹화 영상 저장 ↓</a>
+</section></main><video muted playsinline hidden></video>
+<script src="themes.js"></script>
+<script>
+const $=s=>document.querySelector(s), c=$('canvas'),g=c.getContext('2d'),v=$('video'),msg=$('#msg'),next=$('#next'),rec=$('#rec'),save=$('#save')
+const pick=a=>a[Math.floor(Math.random()*a.length)],num=(a,b)=>Math.floor(Math.random()*(b-a+1))+a
+const menu=$('#theme')
+themes.forEach((theme,i)=>menu.add(new Option(theme.name,i)))
+let fields
+function applyTheme(){
+ const theme=themes[menu.selectedIndex]
+ $('#prompt').textContent=theme.prompt
+ fields=Object.entries(theme.fields).map(([label,pool])=>[
+  label,()=>Array.isArray(pool)?pick(pool):num(pool.min,pool.max)+(pool.unit||'')
+ ])
+}
+applyTheme()
+menu.onchange=()=>{applyTheme();$('#reset').onclick();menu.blur()}
+let stream,ctx,meter,data,recorder,started,values=[],pos=-1,origin=null,url
+g.scale(1.92,1.92)
+function label(t,x,y,align,size){
+ const width=align==='left'?346:114
+ g.textAlign=align;g.textBaseline='middle';g.font='600 '+size+'px Arial, sans-serif';g.lineJoin='round';g.lineWidth=3;g.strokeStyle='#111';const lines=['']
+ for(const ch of t){
+  const i=lines.length-1
+  if(g.measureText(lines[i]+ch).width>width)lines.push(ch.trimStart())
+  else lines[i]+=ch
+ }
+ lines.forEach((line,i)=>{
+  const baseline=y+(i-(lines.length-1)/2)*30
+  g.strokeText(line,x,baseline);g.fillStyle='white';g.fillText(line,x,baseline)
+ })
+}
+function dot(y,r,color){g.fillStyle=color;g.beginPath();g.arc(156.5,y,r,0,7);g.fill()}
+function frame(now){
+ g.fillStyle='#232329';g.fillRect(0,0,563,1000)
+ if(stream?.getVideoTracks()[0].enabled&&v.readyState>=2&&v.videoWidth){
+ let w=v.videoWidth,h=v.videoHeight,k=Math.max(562.5/w,1000/h)
+ g.save();g.translate(562.5,0);g.scale(-1,1);g.drawImage(v,(562.5-w*k)/2,(1000-h*k)/2,w*k,h*k);g.restore()
+ }
+ if(origin!==null){
+  pos=Math.min(fields.length-1,Math.max(0,now-origin+0.000001)/4000)
+  while(values.length<=pos)values.push(fields[values.length][1]())
+ }
+ let top=422-pos*273.5
+ g.fillStyle='white';g.fillRect(154,Math.min(422,top),5,273.5*(fields.length-1)+Math.max(0,top-422))
+ fields.forEach(([key],i)=>{
+ let y=top+i*273.5;if(y< -30||y>1030)return
+ dot(y,28.2,'white');dot(y,23.5,values[i]?'#ffe000':'#999')
+ label(key,117,y,'right',Math.min(24,Math.floor(106/[...key].reduce((n,ch)=>n+(ch===' '?0.33:ch.charCodeAt(0)>127?1:0.54),0))))
+ if(values[i])label(values[i],203,y,'left',24)
+ })
+ if(pos<fields.length-1)dot(422,28,'#ffe000')
+ if(meter){meter.getByteTimeDomainData(data);let peak=0;for(const n of data)peak=Math.max(peak,Math.abs(n-128));$('meter').value=peak/64}
+ if(recorder?.state==='recording')rec.textContent='■ 녹화 중지 '+Math.floor((now-started)/1000)+'초'
+ requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+function newPerson(){
+ if(!stream||$('#controls').hidden)return
+ origin=performance.now();values=[fields[0][1]()];pos=0
+ next.textContent='다음 사람　→'
+}
+next.onclick=c.onclick=newPerson
+onkeydown=e=>{if(e.key==='ArrowRight'&&e.target!==menu){e.preventDefault();if(!e.repeat)newPerson()}}
+$('#reset').onclick=()=>{values=[];pos=-1;origin=null;next.textContent='소개 시작　→'}
+$('#start').onclick=async function(){
+ this.disabled=true
+ try{
+ if(!navigator.mediaDevices)throw Error('HTTPS 또는 localhost에서 열어 주세요.')
+ ctx=new AudioContext();await ctx.resume()
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1920},height:{ideal:1080}},audio:true})
+ v.srcObject=stream;await v.play()
+ meter=ctx.createAnalyser();data=new Uint8Array(meter.fftSize);ctx.createMediaStreamSource(stream).connect(meter)
+ menu.blur();this.hidden=true;$('#controls').hidden=false;msg.textContent='화면과 마이크 입력을 확인하세요. 녹화에는 필터와 음성이 함께 담깁니다.'
+ for(let t of stream.getTracks()){
+ let b=$(t.kind==='audio'?'#mic':'#cam'),name=t.kind==='audio'?'마이크':'카메라'
+ b.textContent=name+' 켜짐';b.onclick=()=>{t.enabled=!t.enabled;b.textContent=name+(t.enabled?' 켜짐':' 꺼짐')}
+ t.onended=()=>{$('#end').click();msg.textContent='장치 연결이 끊겼습니다. 다시 연결해 주세요.'}
+ }
+ }catch(e){closeDevices();msg.textContent=e.name==='NotAllowedError'?'주소창 사이트 설정에서 카메라와 마이크를 허용하고 다시 시도하세요.':e.message}
+ this.disabled=false
+}
+function closeDevices(){stream?.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;meter=null;ctx?.close();ctx=null}
+$('#end').onclick=()=>{if(recorder?.state==='recording')rec.click();closeDevices();$('#reset').click();$('#controls').hidden=true;$('#start').hidden=false;msg.textContent='카메라와 마이크 연결을 종료했습니다.'}
+onpagehide=closeDevices
+rec.onclick=()=>{
+ if(recorder?.state==='recording'){rec.disabled=true;recorder.stop();return}
+ try{
+ const out=c.captureStream(30),chunks=[]
+ out.addTrack(stream.getAudioTracks()[0])
+ const mimeType=['video/mp4;codecs=avc1.42E028,mp4a.40.2','video/webm;codecs=vp8,opus','video/mp4','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))
+ const r=recorder=new MediaRecorder(out,mimeType?{mimeType}:{})
+ r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+ r.onstop=()=>{
+ out.getVideoTracks()[0].stop();rec.disabled=false;rec.textContent='● 녹화 시작'
+ if(!chunks.length){msg.textContent='녹화된 데이터가 없습니다.';return}
+ if(url)URL.revokeObjectURL(url)
+ save.href=url=URL.createObjectURL(new Blob(chunks,{type:r.mimeType}));save.download='love-'+Date.now()+(r.mimeType.includes('mp4')?'.mp4':'.webm');save.hidden=false
+ msg.textContent='다음 녹화가 끝나거나 창을 닫기 전에 영상을 저장하세요.'
+ }
+ r.start();started=performance.now();if(origin===null)newPerson();msg.textContent='녹화 중입니다. 중지하면 저장 버튼이 표시됩니다.'
+ }catch(e){msg.textContent='이 브라우저에서 녹화를 시작할 수 없습니다. Chrome에서 다시 시도하세요.'}
+}
+</script></html>
